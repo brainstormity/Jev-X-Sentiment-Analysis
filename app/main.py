@@ -49,7 +49,7 @@ async def root(request: Request):
         context={
             "app_name": settings.APP_NAME,
             "has_typesafe_key": bool(settings.TYPESAFE_API_KEY),
-            "has_twitter_key": bool(settings.TWITTER_API_KEY)
+            "has_twitter_key": bool((settings.twitter_key or "").strip())
         }
     )
 
@@ -61,5 +61,5 @@ async def health():
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "typesafe_configured": bool(settings.TYPESAFE_API_KEY),
-        "twitter_configured": bool(settings.TWITTER_API_KEY)
+        "twitter_configured": bool((settings.twitter_key or "").strip())
     }

@@ -18,7 +18,7 @@ When you request sentiment analysis across 50 to 1,000 tweets, dumping hundreds 
 User Search (e.g. "SOL", 500 tweets)
    │
    ├──> CCXT: Live Price, 24h Volume, RSI, Funding Rate, Open Interest
-   └──> TwitterAPI.io: 500 tweets ingested via cursor pagination
+   └──> X advanced search: 500 tweets ingested via cursor pagination
             │
             ▼
    Tier 1: Python Statistical Pre-Processing
@@ -32,7 +32,7 @@ User Search (e.g. "SOL", 500 tweets)
             ▼
    Tier 2: Early-Stopping Database Deduplication (API Cost Optimization)
    - To save API credits, the system stores all ingested tweets in a local SQLite database (`data/market_intel.db`).
-   - TwitterAPI.io returns tweets in reverse-chronological order (`queryType="Latest"`).
+   - The search requests tweets in reverse-chronological order (`queryType="Latest"`).
    - During pagination, **as soon as a returned tweet ID already exists in the local database, the pagination loop halts immediately**.
    - Any remaining tweets required to fulfill your requested sample size (e.g., 500 tweets) are loaded directly from the local database.
    - **Result**: On repeated or intraday searches, you only pay for the few brand-new tweets posted since your last search (often 1 page call = ~$0.006) instead of re-fetching hundreds of tweets you already have.
@@ -85,7 +85,7 @@ You can configure the tweet sample size in the terminal interface based on your 
 │   │   └── database.py           # Local SQLite tweet storage and retrieval
 │   ├── services/
 │   │   ├── market_service.py     # Exchange data client (CCXT Kraken/Kraken Futures)
-│   │   ├── twitter_service.py    # TwitterAPI.io client with cursor pagination
+│   │   ├── twitter_service.py    # X search client with cursor pagination
 │   │   ├── stats_service.py      # Tier 1 deterministic statistical pre-processing
 │   │   └── typesafe_service.py   # TypeSafe Jev System One client and decision logic
 │   ├── static/
@@ -107,7 +107,7 @@ You can configure the tweet sample size in the terminal interface based on your 
 ### Prerequisites
 - Python 3.12 or higher
 - A TypeSafe AI API key (from [console.typesafe.ai](https://console.typesafe.ai))
-- A TwitterAPI.io API key (from [twitterapi.io](https://twitterapi.io))
+- For live X search, set the two server variables below. TwitterAPI.io has discontinued service (HTTP 410). Blipbird requires a separate paid account. The historical cost table above does not apply to it. Leave both variables and the old TWITTER_API_KEY unset for simulation.
 
 ### 1. Clone and Install Dependencies
 
@@ -127,7 +127,8 @@ Create a `.env` file in the root directory:
 
 ```env
 TYPESAFE_API_KEY=your_typesafe_api_key_here
-TWITTER_API_KEY=your_twitterapi_io_key_here
+TWITTER_PROVIDER=blipbird
+BLIPBIRD_API_KEY=your_blipbird_key_here
 
 # Optional configuration
 PORT=8000

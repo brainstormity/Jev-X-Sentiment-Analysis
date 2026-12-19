@@ -12,6 +12,7 @@ from app.core.database import db
 
 logger = logging.getLogger(__name__)
 
+BLIPBIRD_URL = "https://api.blipbird.com/twitter/tweet/advanced_search"
 TWITTER_API_URL = "https://api.twitterapi.io/twitter/tweet/advanced_search"
 SYMBOL_REGEX = re.compile(r"^[A-Z0-9]{1,15}$")
 
@@ -35,7 +36,9 @@ def parse_twitter_timestamp(ts_str: Optional[str]) -> int:
 
 class TwitterService:
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or settings.TWITTER_API_KEY
+        self.provider = settings.TWITTER_PROVIDER
+        self.api_key = api_key or settings.twitter_key
+        self.url = BLIPBIRD_URL if self.provider == "blipbird" else TWITTER_API_URL
 
     def _build_query(self, symbol: str) -> str:
         sym = symbol.upper().replace("$", "").strip()
@@ -64,7 +67,7 @@ class TwitterService:
         
         Cost-Saving Ingestion Algorithm:
         1. Checks database for existing known tweet IDs for this symbol.
-        2. Queries TwitterAPI.io page by page (ordered latest first).
+        2. Queries the configured provider page by page (ordered latest first).
         3. EARLY STOPPING: As soon as a returned tweet already exists in our database,
            we STOP calling the TwitterAPI immediately to save API credits!
         4. Saves newly fetched tweets to the database.
@@ -75,7 +78,9 @@ class TwitterService:
         if not SYMBOL_REGEX.match(sym):
             raise ValueError(f"Invalid crypto symbol '{symbol}'. Must be 1-15 alphanumeric characters.")
 
-        cache_key = f"tweets_{sym}_{target_count}"
+        if self.provider == "blipbird" and not (self.api_key or "").strip():
+            raise RuntimeError("BLIPBIRD_API_KEY is required for live Blipbird search")
+        cache_key = f"tweets_{self.provider}_{sym}_{target_count}"
 
         # 1. Check in-memory short TTL cache (e.g. within 60s)
         cached = await social_cache.get(cache_key)
@@ -110,10 +115,11 @@ class TwitterService:
             await social_cache.set(cache_key, simulated_data, ttl=30)
             return simulated_data
 
-        # 4. Call TwitterAPI.io with Early-Stopping Deduplication
+        # 4. Call the provider with Early-Stopping Deduplication
         new_tweets: List[Dict[str, Any]] = []
         cursor: Optional[str] = None
-        headers = {"X-API-Key": self.api_key}
+        seen_cursors = set()
+        headers = {"X-API-Key": self.api_key.strip()}
         query = self._build_query(sym)
 
         early_stopped = False
@@ -132,13 +138,19 @@ class TwitterService:
                     params["cursor"] = cursor
 
                 try:
-                    res = await client.get(TWITTER_API_URL, headers=headers, params=params)
+                    res = await client.get(self.url, headers=headers, params=params)
+                    if res.status_code == 410 and self.provider == "twitterapi-io":
+                        raise RuntimeError("TwitterAPI.io discontinued search (410). Configure a live provider.")
                     if res.status_code != 200:
-                        logger.error(f"TwitterAPI.io returned {res.status_code}: {res.text}")
-                        break
+                        raise RuntimeError(f"{self.provider} search returned HTTP {res.status_code}")
 
                     data = res.json()
-                    raw_tweets = data.get("tweets") or data.get("data") or []
+                    if data.get("status") in ("error", "failed") or data.get("error"):
+                        raise RuntimeError(f"{self.provider} rejected the search")
+                    page = data.get("data", data)
+                    raw_tweets = page if isinstance(page, list) else page.get("tweets")
+                    if not isinstance(raw_tweets, list):
+                        raise RuntimeError(f"Invalid {self.provider} search response")
                     if not raw_tweets:
                         break
 
@@ -173,12 +185,18 @@ class TwitterService:
                     if early_stopped:
                         break
 
-                    cursor = data.get("next_cursor") or data.get("cursor") or data.get("has_next_page")
-                    if not cursor:
+                    meta = page if isinstance(page, dict) else {}
+                    if data.get("has_next_page", meta.get("has_next_page")) is False:
                         break
+                    cursor = data.get("next_cursor") or meta.get("next_cursor") or data.get("cursor")
+                    if not isinstance(cursor, str) or not cursor.strip() or cursor in seen_cursors:
+                        break
+                    seen_cursors.add(cursor)
 
-                except Exception as e:
-                    logger.error(f"Error querying TwitterAPI.io: {e}")
+                except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                    if not new_tweets:
+                        raise
+                    logger.warning("Keeping partial results from %s: %s", self.provider, exc)
                     break
 
         # Save any new tweets to the local database
