@@ -29,7 +29,7 @@ async def analyze_asset(req: AnalyzeRequest) -> Dict[str, Any]:
     """
     On-demand market intelligence & decision generation.
     1. Fetches live market data (CCXT Kraken / Kraken Futures).
-    2. Ingests N tweets (TwitterAPI.io with pagination).
+    2. Ingests N tweets (configured provider with pagination).
     3. Runs Tier 1 statistical aggregation & stratified sampling.
     4. Evaluates state with TypeSafe Jev System One.
     """
@@ -100,7 +100,7 @@ class SettingsUpdate(BaseModel):
 async def get_settings_status() -> Dict[str, Any]:
     return {
         "has_typesafe_key": bool(settings.TYPESAFE_API_KEY),
-        "has_twitter_key": bool(settings.TWITTER_API_KEY)
+        "has_twitter_key": bool((settings.twitter_key or "").strip())
     }
 
 
@@ -134,6 +134,9 @@ async def update_settings(
                 k, v = line.split("=", 1)
                 env_vars[k.strip()] = v.strip()
 
+    if settings.TWITTER_PROVIDER == "blipbird" and (payload.twitter_api_key or "").strip():
+        raise HTTPException(status_code=400, detail="Configure BLIPBIRD_API_KEY in the server environment.")
+
     if payload.typesafe_api_key is not None and payload.typesafe_api_key.strip():
         k = payload.typesafe_api_key.strip()
         if not KEY_REGEX.match(k):
@@ -156,6 +159,6 @@ async def update_settings(
     return {
         "status": "success",
         "has_typesafe_key": bool(settings.TYPESAFE_API_KEY),
-        "has_twitter_key": bool(settings.TWITTER_API_KEY)
+        "has_twitter_key": bool((settings.twitter_key or "").strip())
     }
 

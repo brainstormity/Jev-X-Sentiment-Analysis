@@ -1,5 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
+from typing import Literal, Optional
 
 
 class Settings(BaseSettings):
@@ -13,7 +13,13 @@ class Settings(BaseSettings):
 
     # External APIs
     TYPESAFE_API_KEY: Optional[str] = None
+    TWITTER_PROVIDER: Literal["twitterapi-io", "blipbird"] = "twitterapi-io"
+    BLIPBIRD_API_KEY: Optional[str] = None
     TWITTER_API_KEY: Optional[str] = None
+
+    @property
+    def twitter_key(self) -> Optional[str]:
+        return self.BLIPBIRD_API_KEY if self.TWITTER_PROVIDER == "blipbird" else self.TWITTER_API_KEY
 
     # Caching
     CACHE_TTL_SECONDS: int = 600  # 10 minutes default cache for social data
